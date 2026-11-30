@@ -1094,6 +1094,9 @@
   .gp-nt .gp-items{flex:1;justify-content:center;}
   .gp-big .gp-chip{font-size:clamp(46px,9vw,100px);padding:.22em .5em;}
   @media (max-width:640px){ .gp-nt .gp-items{justify-content:flex-start;} .gp-cards.n2,.gp-cards.n3{grid-template-columns:1fr;} }
+  /* Individual Leaderboard rows: the table sits on the dark panel, so use light text (the inherited dark ink was unreadable) */
+  .stats-table.lb-table td{color:#F3F3F5;} .stats-table.lb-table td:first-child{color:#A8A8AE;}
+  .stats-table.lb-table th{color:#A8A8AE;background:transparent;} .stats-table.lb-table td.name-cell{color:#fff;} .stats-table.lb-table tr.lb-me td{background:rgba(224,33,58,.28);}
   .sm-target .sm-info{padding-right:30px;} .sm-target .sm-name{font-size:21px;}
   #tab-leaderboard .section-head{flex-wrap:wrap;} #tab-leaderboard .section-head .count{white-space:normal;}
 </style>
@@ -2892,8 +2895,8 @@ const HUB_ID = 'PER-2027-02-12';
 const SCOUT_ROSTER = [
   '#0 Taine Murray', '#1 Arnas Velicka', '#2 Jaylin Williams', '#3 Max Mackinnon',
   '#4 Nate Hinton', '#5 Joshua Duach', '#6 Archie Woodhill', '#8 Mitch Norton',
-  '#9 Mawot Mag', '#10 Billy McRae', '#11 Lat Mayen', '#13 Rio Bruton', '#14 Harry Rouhliadeff',
-  '#15 Jacob Holt', '#19 Raul Neto', '#24 Tyrell Harrison', '#26 Sam McDaniel',
+  '#10 Billy McRae', '#11 Lat Mayen', '#13 Rio Bruton', '#14 Harry Rouhliadeff',
+  '#15 Jacob Holt', '#24 Tyrell Harrison', '#26 Sam McDaniel',
   'Coach',
 ];
 const NAME_KEY = 'bbScoutName';
@@ -2975,7 +2978,7 @@ function loadLeaderboard(){
   lbLoading = true; renderLeaderboard();
   fetch(LEADERBOARD_URL + '?action=list&hub=' + encodeURIComponent(HUB_ID))
     .then(r=>r.json())
-    .then(d=>{ lbRows = (d && d.ok && Array.isArray(d.rows)) ? d.rows : []; lbError = (d && d.ok) ? '' : 'Couldn\'t load the leaderboard.'; })
+    .then(d=>{ lbRows = (d && d.ok && Array.isArray(d.rows)) ? d.rows.filter(r=>!LB_HIDDEN.includes(lbKey(r.name))) : []; lbError = (d && d.ok) ? '' : 'Couldn\'t load the leaderboard.'; })
     .catch(()=>{ lbError = 'Couldn\'t reach the leaderboard - check your connection and tap Refresh.'; })
     .finally(()=>{ lbLoading = false; renderLeaderboard(); });
 }
@@ -3018,12 +3021,13 @@ function renderLeaderboard(){
 //    leaderboard rows, so nothing extra is stored in the sheet.
 const GROUPS_TBD = false;   // 'Groups TBD' until Alex supplies this game's groups: set false and replace GROUPS below
 const GROUPS = [
-  {name:'Group 1', members:[['Raul','Raul Neto'],['Lat','Lat Mayen'],['Arnas','Arnas Velicka'],['Harry','Harry Rouhliadeff']]},
-  {name:'Group 2', members:[['Mitch','Mitch Norton'],['Mawot','Mawot Mag'],['Sam','Sam McDaniel'],['Archie','Archie Woodhill'],['Billy','Billy McRae']]},
+  {name:'Group 1', members:[['Lat','Lat Mayen'],['Arnas','Arnas Velicka'],['Harry','Harry Rouhliadeff']]},
+  {name:'Group 2', members:[['Mitch','Mitch Norton'],['Sam','Sam McDaniel'],['Archie','Archie Woodhill'],['Billy','Billy McRae']]},
   {name:'Group 3', members:[['Nate','Nate Hinton'],['Josh','Joshua Duach'],['Tyrell','Tyrell Harrison'],['Rio','Rio Bruton']]},
   {name:'Group 4', members:[['Jaylin','Jaylin Williams'],['Max','Max Mackinnon'],['Holt','Jacob Holt'],['Taine','Taine Murray']]},
 ];
 const GROUP_EXCLUDE_LAST = 3;
+const LB_HIDDEN = ['raul neto','mawot mag'];   // removed from this leaderboard (rows stay in the shared sheet)
 const GROUP_COUNTED = 4;
 function lbKey(n){ return String(n).replace(/^#\d+\s*/,'').replace(/\s+/g,' ').trim().toLowerCase(); }
 function computeGroups(rows){
@@ -3061,6 +3065,11 @@ function computeGroups(rows){
       rest.forEach(m=>m.avg = true);
       total = keep.reduce((s,m)=>s+m.score,0) + avgScore;
       note = 'Last score = average of ' + rest.map(m=>m.first+' '+m.score).join(' & ') + ' = ' + avgScore;
+    } else if(ms.length === GROUP_COUNTED-1){
+      // v12 (1 Dec 2026), per Markus: a group of 3 counts its 3rd highest score twice, to match the 4-person groups
+      total = ms.reduce((s,m)=>s+m.score,0) + ms[ms.length-1].score;
+      ms[ms.length-1].twice = true;
+      note = '3rd score counts twice: ' + ms[ms.length-1].first + ' ' + ms[ms.length-1].score + ' x 2';
     } else total = ms.reduce((s,m)=>s+m.score,0);
     return {name:g.name, total, max: GROUP_COUNTED*outOf, members:ms, note};
   });
@@ -3082,9 +3091,9 @@ function groupsHTML(){
         <span class="gm-tag">${m.out ? 'OUT' : (m.avg ? 'AVG' : (m.done ? '' : (m.answered ? m.answered+'/'+res.outOf : '')))}</span></li>`).join('')}</ul>
       ${g.note ? `<div class="grp-note">${escHTML(g.note)}</div>` : ''}
     </div>`).join('');
-  return `<div class="grp-rules">Best 4 scores count. Only the last 3 players to finish are OUT (score excluded); the first 14 to finish all count. In a group of 5, the 4th score is the average of the 4th and 5th.</div>
+  return `<div class="grp-rules">Best 4 scores count. Only the last 3 players to finish are OUT (score excluded); the first ${res.total-GROUP_EXCLUDE_LAST} to finish all count. In a group of 5, the 4th score is the average of the 4th and 5th. In a group of 3, the 3rd highest score counts twice.</div>
     <div class="grp-grid">${cards}</div>
-    <div class="grp-foot">Finished ${res.finished} of ${res.total}. ${res.outNames.length ? 'Currently OUT: '+res.outNames.map(escHTML).join(', ')+'.' : 'Nobody is OUT yet.'} Only the last 3 to finish are OUT, so it can change until 14 have finished.</div>`;
+    <div class="grp-foot">Finished ${res.finished} of ${res.total}. ${res.outNames.length ? 'Currently OUT: '+res.outNames.map(escHTML).join(', ')+'.' : 'Nobody is OUT yet.'} Only the last 3 to finish are OUT, so it can change until ${res.total-GROUP_EXCLUDE_LAST} have finished.</div>`;
 }
 
 function updateHUD(){
